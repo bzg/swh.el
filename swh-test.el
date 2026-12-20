@@ -486,6 +486,23 @@ SWHIDs in KNOWN are archived, save requests are accepted."
       (swh-test--with-archive "https://example.org/me/repo" (list pushed)
         (should-not (assq 'upstream (swh--origin dir t)))))))
 
+(ert-deftest swh-test-remote-url ()
+  ;; as swhd picks it: the tracked remote, else origin, else the only one
+  (swh-test--with-repo
+    (should (equal "git@example.org:me/repo.git" (swh--remote-url dir)))
+    (swh-test--git dir "remote" "add" "fork" "https://example.org/fork/repo.git")
+    (should (equal "git@example.org:me/repo.git" (swh--remote-url dir)))
+    (swh-test--git dir "config" "branch.main.remote" "fork")
+    (should (equal "https://example.org/fork/repo.git" (swh--remote-url dir)))
+    ;; a URL, as `gh pr checkout' sets, or a local branch: not a remote
+    (dolist (tracked '("https://example.org/other/repo.git" "."))
+      (swh-test--git dir "config" "branch.main.remote" tracked)
+      (should (equal "git@example.org:me/repo.git" (swh--remote-url dir))))
+    (swh-test--git dir "remote" "remove" "origin")
+    (should (equal "https://example.org/fork/repo.git" (swh--remote-url dir)))
+    (swh-test--git dir "remote" "remove" "fork")
+    (should-not (swh--remote-url dir))))
+
 (ert-deftest swh-test-visits-report ()
   (swh-test--with-file
     (swh-test--with-archive "https://example.org/me/repo" nil

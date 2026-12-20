@@ -467,16 +467,17 @@ nil for a remote FILE too: swh.el handles local files only, see `swh--local'."
 (defun swh--remote-url (root)
   "URL of the remote of the repository at ROOT, nil without one.
 The one the branch tracks, else origin, else the only one."
-  ;; Git's own rule, which `git ls-remote --get-url' tells in one run,
-  ;; but a branch tracking a local branch (".") or a remote that is
-  ;; not configured counts as none
-  (let ((url (swh--git root "ls-remote" "--get-url")))
-    (if (and url (string-match-p "[:/]" url))
-        url
-      (let ((remotes (split-string (or (swh--git root "remote") "") "\n" t)))
-        (when-let* ((remote (cond ((member "origin" remotes) "origin")
-                                  ((= 1 (length remotes)) (car remotes)))))
-          (swh--git root "remote" "get-url" remote))))))
+  ;; as swhd picks it: what the branch tracks counts when it is a
+  ;; configured remote, which "." (a local branch) or a URL (as `gh pr
+  ;; checkout' sets for a fork) is not: the origin stays the project's
+  (let* ((branch (swh--git root "symbolic-ref" "--short" "-q" "HEAD"))
+         (tracked (and branch
+                       (swh--git root "config" "--get" (format "branch.%s.remote" branch))))
+         (remotes (split-string (or (swh--git root "remote") "") "\n" t)))
+    (when-let* ((remote (cond ((member tracked remotes) tracked)
+                              ((member "origin" remotes) "origin")
+                              ((= 1 (length remotes)) (car remotes)))))
+      (swh--git root "remote" "get-url" remote))))
 
 (defun swh--normalize-origin (url)
   "The Git remote URL in the archive's form: no user, slash or \".git\" suffix.
