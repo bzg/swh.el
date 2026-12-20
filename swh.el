@@ -488,7 +488,7 @@ and file:// URLs are returned as is."
                   "\\.git\\'" "" (replace-regexp-in-string "/+\\'" "" u)))))
     (cond
      ((string-match (concat "\\`\\(https?\\|ssh\\|git\\|git\\+ssh\\|ssh\\+git\\)://"
-                            "\\(?:[^@/]+@\\)?\\([^/:@]+\\)\\(:[0-9]+\\)?\\(/.*\\)\\'")
+                            "\\(?:[^/]*@\\)?\\([^/:@]+\\)\\(:[0-9]+\\)?\\(/.*\\)\\'")
                     url)
       ;; ssh:// and git:// become https; their port is not the web one
       (let ((convert (not (member (downcase (match-string 1 url)) '("http" "https")))))
@@ -506,8 +506,10 @@ and file:// URLs are returned as is."
      (t url))))
 
 (defun swh--public-origin-p (origin)
-  "Non-nil when ORIGIN is a public URL Software Heritage can fetch."
-  (string-match-p "\\`https?://" origin))
+  "Non-nil when ORIGIN is a public URL Software Heritage can fetch.
+Not one with a user or a password, which `swh--normalize-origin' leaves
+in a URL it cannot read and which must not be sent anywhere."
+  (string-match-p "\\`https?://[^/@]+\\(?:/\\|\\'\\)" origin))
 
 (defun swh--origin-candidates (url)
   "Origin URLs to look up for the remote URL: normalized, then with \".git\".
