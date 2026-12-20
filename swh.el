@@ -1188,7 +1188,10 @@ Remembered in `swh--provenance-memo'."
    (if (swh--daemon-available-p)
        (alist-get 'provenance
                   (swh--daemon "GET" "/provenance" :params `(("swhid" ,swhid))))
-     (swh--provenance-body (swh--api "GET" (format "/provenance/whereis/%s/" swhid))))))
+     (let ((resp (swh--api "GET" (format "/provenance/whereis/%s/" swhid))))
+       ;; a 404 tells no known provenance, as swhd takes it
+       (unless (eql (swh--resp-status resp) 404)
+         (swh--provenance-body resp))))))
 
 (defun swh--provenances-async (swhids callback failed)
   "Ask where the archive found SWHIDS into `swh--provenance-memo', in one request.

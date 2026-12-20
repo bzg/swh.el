@@ -887,6 +887,13 @@ swh:1:dir:dd, and counts its CALLS."
                   ((symbol-function 'swh--retrieve-async) #'swh-test--api-async))
          ,@body))))
 
+(ert-deftest swh-test-provenance-not-found ()
+  ;; a 404 tells no known provenance, as swhd takes it
+  (swh-test--with-provenance
+    (cl-letf (((symbol-function 'swh--api)
+               (lambda (&rest _) '(404 ((reason . "not found")) nil))))
+      (should (null (swh--provenance "swh:1:cnt:00"))))))
+
 (ert-deftest swh-test-provenance ()
   (swh-test--with-provenance
     (should (equal "swh:1:cnt:ff;origin=https://example.org/lib;anchor=swh:1:rel:11"
