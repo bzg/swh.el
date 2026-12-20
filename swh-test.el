@@ -158,6 +158,14 @@ Its origin is git@example.org:me/repo.git."
      (let ((swh--provenance-refused nil))
        ,@body)))
 
+(defmacro swh-test--automatic (&rest body)
+  "Run BODY with the buffer shown and `swh-mode' free to check by itself."
+  (declare (indent 0))
+  `(cl-letf (((symbol-function 'swh--automatic-p) #'always))
+     (save-window-excursion
+       (set-window-buffer (selected-window) (current-buffer))
+       ,@body)))
+
 (defun swh-test--swhid-json (archived)
   "Daemon reply to /swhid, ARCHIVED or not."
   (format "{\"swhid\":\"%s\",\"core\":\"%s\",\"archived\":%s,\"origin\":\"https://example.org/me/repo\",\"origin-archived\":true,\"browse-url\":\"https://archive.softwareheritage.org/%s\"}"
@@ -1473,7 +1481,7 @@ swh:1:dir:dd, and counts its CALLS."
                    (if answer (funcall callback answer) (funcall failed "No answer")))))
         ;; `format-mode-line' renders nothing in batch: check the
         ;; pieces the construct is made of.
-        (swh-mode 1)
+        (swh-test--automatic (swh-mode 1))
         (should (eq 'archived swh--status))
         (should (equal " SWH✓" (alist-get swh--status swh-mode-lighters)))
         (set-window-buffer (selected-window) (current-buffer))
@@ -1532,14 +1540,24 @@ swh:1:dir:dd, and counts its CALLS."
                  (lambda (swhid callback failed)
                    (push swhid asked)
                    (if (eq archived 'error) (funcall failed "No answer") (funcall callback archived))))
+                ((symbol-function 'swh--automatic-p) (symbol-function 'swh--automatic-p))
                 ((symbol-function 'swh--with-index-copy)
                  (let ((copy (symbol-function 'swh--with-index-copy)))
                    (lambda (&rest args) (setq copies (1+ copies)) (apply copy args)))))
         (let ((buffer (dired-noselect dir)))
           (unwind-protect
               (with-current-buffer buffer
+                ;; out of sight, or without swhd and a token: no check
                 (swh--turn-on)
                 (should swh-mode)
+                (should-not swh--status)
+                (should-not asked)
+                (set-window-buffer (selected-window) buffer)
+                (revert-buffer)
+                (should-not swh--status)
+                (should-not asked)
+                (fset 'swh--automatic-p #'always)
+                (revert-buffer)
                 (should (eq 'archived swh--status))
                 ;; unchanged: HEAD's tree, from a single copy of the index
                 (should (equal head swh--swhid))
@@ -1603,6 +1621,18 @@ swh:1:dir:dd, and counts its CALLS."
                 (should (eq 'error swh--status)))
             (kill-buffer buffer)))))))
 
+(ert-deftest swh-test-mode-automatic ()
+  ;; by itself, only with swhd and a token: ours, or its own
+  (let ((swh--daemon-checked (swh-test--daemon 'gone)))
+    (should-not (swh--automatic-p))
+    (swh-test--with-token (should-not (swh--automatic-p))))
+  (let ((swh--daemon-checked (swh-test--daemon)))
+    (should-not (swh--automatic-p))
+    (swh-test--with-token (should (swh--automatic-p))))
+  (let ((swh--daemon-checked
+         (cons (float-time) `((version . ,swh-daemon-min-version) (authenticated . t)))))
+    (should (swh--automatic-p))))
+
 (ert-deftest swh-test-global-mode ()
   (swh-test--with-repo
     (let ((swh--daemon-checked (swh-test--daemon 'gone))
@@ -1613,11 +1643,29 @@ swh:1:dir:dd, and counts its CALLS."
         (unwind-protect
             (progn
               (global-swh-mode 1)
-              ;; `normal-mode' turns it on twice: one check
+              ;; out of sight: no check until a window shows it
               (let ((buffer (find-file-noselect file)))
                 (should (buffer-local-value 'swh-mode buffer))
-                (should (= 1 checks))
+                (should (= 0 checks))
+                (cl-letf (((symbol-function 'swh--automatic-p) #'always))
+                  (save-window-excursion
+                    (set-window-buffer (selected-window) buffer)
+                    (swh--shown (selected-window))
+                    (sleep-for 0.05)
+                    (should (= 1 checks))))
                 (kill-buffer buffer))
+              ;; `normal-mode' turns it on twice: one check
+              (cl-letf (((symbol-function 'swh--automatic-p) #'always)
+                        ((symbol-function 'get-buffer-window) #'always))
+                (let ((buffer (find-file-noselect file)))
+                  (should (= 2 checks))
+                  (kill-buffer buffer)))
+              ;; shown, but without swhd and a token: no check
+              (cl-letf (((symbol-function 'get-buffer-window) #'always))
+                (let ((buffer (find-file-noselect file)))
+                  (should-not (buffer-local-value 'swh--status buffer))
+                  (kill-buffer buffer)))
+              (should (= 2 checks))
               ;; not in Git's own files
               (with-temp-file (expand-file-name ".git/COMMIT_EDITMSG" dir) (insert "msg\n"))
               (let ((buffer (find-file-noselect (expand-file-name ".git/COMMIT_EDITMSG" dir))))
@@ -1627,7 +1675,7 @@ swh:1:dir:dd, and counts its CALLS."
               (let ((buffer (find-file-noselect (expand-file-name "new.txt" dir))))
                 (should-not (buffer-local-value 'swh--status buffer))
                 (kill-buffer buffer))
-              (should (= 1 checks)))
+              (should (= 2 checks)))
           (global-swh-mode -1)))))
   ;; a directory outside a repository has no SWHID: no status, no error
   (let* ((dir (make-temp-file "swh-test" t))
@@ -1664,6 +1712,7 @@ swh:1:dir:dd, and counts its CALLS."
         ;; no public origin: not archived, whatever the archive would say
         (swh-test--git dir "remote" "set-url" "origin" "/srv/git/repo")
         (swh-mode 1)
+        (swh--refresh)
         (should (eq 'not-archived swh--status))
         (should (string-prefix-p "swh:1:cnt:" swh--swhid))
         (should (= 1 posts))))))

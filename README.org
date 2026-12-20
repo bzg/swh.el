@@ -21,6 +21,8 @@ with a [[https://www.swhid.org][SWHID]], see where the files are already archive
 - =swh-provenance= :: tell where the archive found the file's content,
   or the file or directory at point in Dired
 - =swh-mode= :: show in mode line if the file/directory is archived
+  (checked by itself only for a displayed buffer, when =swhd= runs and
+  there is a token; =swh-refresh= checks it otherwise)
 - =swh-refresh= :: forget what may have changed in the SWH archive
 
 With =C-u=, or where there is no public origin, =swh-status=, =swh-visits=,

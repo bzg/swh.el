@@ -2215,7 +2215,7 @@ Auto-revert may read it in over and over.")
   "Check the status of the Dired buffer, see `swh--dired-check-interval'.
 A check too soon after the last one is put off to the end of the interval."
   (let ((wait (- (+ (or (car swh--checked) 0) swh--dired-check-interval) (float-time))))
-    (cond ((<= wait 0) (swh--refresh))
+    (cond ((<= wait 0) (swh--auto-refresh))
           ((not swh--dired-timer)
            (setq swh--dired-timer
                  (run-at-time wait nil
@@ -2223,7 +2223,7 @@ A check too soon after the last one is put off to the end of the interval."
                                 (when (buffer-live-p buffer)
                                   (with-current-buffer buffer
                                     (setq swh--dired-timer nil)
-                                    (swh--refresh))))
+                                    (swh--auto-refresh))))
                               (current-buffer)))))))
 
 (defun swh--status-setter ()
@@ -2262,26 +2262,59 @@ the buffer is gone or a later check started."
                     (setq swh--swhid nil)
                     (swh--dir-status-async file root set-status failed)))))))
 
+(defun swh--automatic-p ()
+  "Whether `swh-mode' may check a status by itself, without a command.
+Only when swhd runs and there is a token, ours or its own: swhd
+remembers what the archive said, and a token leaves room for the
+requests no one asked for."
+  (and (swh--daemon-available-p) (swh--provenance-token) t))
+
+(defun swh--auto-refresh ()
+  "Check the status of the buffer by itself, if it may: see `swh--automatic-p'.
+And once a window shows the buffer: what Emacs visits out of sight
+\(a restored session, an agenda file) is not worth a request.  A
+status that is not checked is not shown; `swh-refresh' checks it."
+  (cond ((not swh-mode))
+        ((not (get-buffer-window (current-buffer) t))
+         (setq swh--status nil)
+         (add-hook 'window-buffer-change-functions #'swh--shown nil t))
+        ((swh--automatic-p) (swh--refresh))
+        (t (setq swh--status nil)
+           (force-mode-line-update))))
+
+(defun swh--shown (window)
+  "Check the status put off until WINDOW showed the buffer."
+  (let ((buffer (window-buffer window)))
+    (with-current-buffer buffer
+      (remove-hook 'window-buffer-change-functions #'swh--shown t))
+    ;; not from within redisplay
+    (run-at-time 0 nil (lambda ()
+                         (when (buffer-live-p buffer)
+                           (with-current-buffer buffer (swh--auto-refresh)))))))
+
 ;;;###autoload
 (define-minor-mode swh-mode
   "Show in the mode line whether the file's content is in the archive.
 The status, a lighter of `swh-mode-lighters', is checked when the mode
 is turned on and after each save; in Dired, when the directory is
-read in.  Clicking the lighter copies the SWHID, see
-`swh-mode-line-copy'.  Without a token, the lighter also counts the API's
-hourly requests used, e.g. 48/120."
+read in.  By itself, that is only for a buffer that a window shows,
+when swhd runs and there is a token, its own or yours: otherwise no
+status is shown until \\[swh-refresh] checks it.  Clicking the lighter
+copies the SWHID, see `swh-mode-line-copy'.  Without a token, the
+lighter also counts the API's hourly requests used, e.g. 48/120."
   :lighter swh-mode-line-format
   (if swh-mode
       (progn
-        (add-hook 'after-save-hook #'swh--refresh nil t)
+        (add-hook 'after-save-hook #'swh--auto-refresh nil t)
         (add-hook 'dired-after-readin-hook #'swh--dired-refresh nil t)
         ;; Dired reads the directory in after the modes are on, and
         ;; checks it then; a file checked as it is needs no other check
         (unless (or (and (derived-mode-p 'dired-mode) (zerop (buffer-size)))
                     (when-let* ((path (swh--mode-path)))
                       (equal (cdr swh--checked) (swh--stamp path))))
-          (swh--refresh)))
-    (remove-hook 'after-save-hook #'swh--refresh t)
+          (swh--auto-refresh)))
+    (remove-hook 'after-save-hook #'swh--auto-refresh t)
+    (remove-hook 'window-buffer-change-functions #'swh--shown t)
     (remove-hook 'dired-after-readin-hook #'swh--dired-refresh t)
     (setq swh--status nil
           swh--checked nil)))
