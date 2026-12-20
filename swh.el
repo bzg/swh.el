@@ -1887,7 +1887,8 @@ ask SWH to save %s now? " origin)))
 
 (defun swh--archive-citation (target &optional origin-p)
   "The archive's BibTeX entry citing the SWHID, or with ORIGIN-P origin, TARGET.
-`no-metadata' when it has no citation metadata, `failed' on other errors."
+`no-metadata' when it has no citation metadata, `failed' on another
+answer; a `user-error' when it cannot be reached or limits the rate."
   (let ((resp (swh--api "GET" (concat "/raw-intrinsic-metadata/citation/"
                                       (if origin-p "origin" "swhid") "/?"
                                       (url-build-query-string
