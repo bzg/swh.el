@@ -1081,9 +1081,17 @@ In the working tree or the index at ROOT; a changed date alone does not."
                                               "HEAD" "--" "."))))
                (swh--git dir "rev-parse" "--verify" "-q" "HEAD:./")))))
 
+(defun swh--public-repo-p (root)
+  "Non-nil when the repository at ROOT has a public origin.
+What a repository without one holds is not archived, whatever the
+archive would say, and not told to it, not even as hashes."
+  (when-let* ((origin (swh--origin-of root)))
+    (swh--public-origin-p origin)))
+
 (defun swh--direct-tree-async (root callback failed)
   "CALLBACK gets the `swh--node's of the tracked working tree at ROOT, \".\" first.
-As the daemon's /tree; the check is Merkle-pruned.  FAILED is as in
+As the daemon's /tree; the check is Merkle-pruned, and there is none
+without a public origin, see `swh--public-repo-p'.  FAILED is as in
 `swh--showing-errors'."
   (let* ((tree (swh--worktree-tree root))
          (nodes (swh--tree-nodes tree (swh--git root "ls-tree" "-r" "-t" "-z" tree)))
@@ -1100,30 +1108,33 @@ As the daemon's /tree; the check is Merkle-pruned.  FAILED is as in
                                      (swh--node-swhid n)))
                               nodes))))
     (dolist (n nodes) (puthash (swh--node-path n) (swh--node-swhid n) swhids))
-    ;; directories first: an archived one covers everything under it
-    (swh--remember-known
-     (funcall unknown t)
-     (lambda (_)
-       (swh--remember-known
-        (funcall unknown nil)
-        (lambda (_)
-          (funcall callback
-                   (mapcar (lambda (n)
-                             (swh--node (swh--node-path n) (swh--node-swhid n)
-                                        (swh--node-dir-p n)
-                                        (or (swh--known-p (swh--node-swhid n))
-                                            (funcall covered n))))
-                           nodes)))
-        failed))
-     failed)))
+    (if (not (swh--public-repo-p root))
+        (funcall callback nodes)
+      ;; directories first: an archived one covers everything under it
+      (swh--remember-known
+       (funcall unknown t)
+       (lambda (_)
+         (swh--remember-known
+          (funcall unknown nil)
+          (lambda (_)
+            (funcall callback
+                     (mapcar (lambda (n)
+                               (swh--node (swh--node-path n) (swh--node-swhid n)
+                                          (swh--node-dir-p n)
+                                          (or (swh--known-p (swh--node-swhid n))
+                                              (funcall covered n))))
+                             nodes)))
+          failed))
+       failed))))
 
 (defconst swh--tree-timeout 600
   "Seconds to wait for swhd's /tree: a large repository takes many calls.")
 
 (defun swh--tree-async (root callback failed)
   "CALLBACK gets the `swh--node's of ROOT, through the daemon when it runs.
+Not without a public origin, whatever the daemon: nothing is to ask.
 FAILED is as in `swh--showing-errors'."
-  (if (swh--daemon-available-p)
+  (if (and (swh--public-repo-p root) (swh--daemon-available-p))
       (swh--daemon
        "GET" "/tree" :path root :timeout swh--tree-timeout :failed failed
        :callback
@@ -1373,7 +1384,9 @@ it is an archived directory, which `swh--scan-insert' folds."
 (defun swh-scan ()
   "Show which parts of the current repository the archive holds.
 The tracked working tree, as a folded tree: each file and directory
-archived, partially or not.  \\<swh-scan-mode-map>\\[revert-buffer] scans again."
+archived, partially or not.  Without a public origin, the archive is
+not asked, not even with hashes: the tree and its SWHIDs only.
+\\<swh-scan-mode-map>\\[revert-buffer] scans again."
   (interactive)
   (let ((root (swh--repo-root)))
     (with-current-buffer (get-buffer-create "*swh scan*")
@@ -1403,7 +1416,9 @@ archived, partially or not.  \\<swh-scan-mode-map>\\[revert-buffer] scans again.
     (erase-buffer)
     (insert (format "Scanning %s…\n" root)))
   ;; now: a scan may outlast what `swh--daemon-pong' remembers
-  (let ((via (if (swh--daemon-available-p) "via swhd" "via the archive's API")))
+  (let ((via (cond ((not (swh--public-repo-p root)) "not checked: no public origin")
+                   ((swh--daemon-available-p) "via swhd")
+                   (t "via the archive's API"))))
     (swh--tree-async
      root
      (swh--scan-callback (lambda (tree) (message "%s" (swh--scan-insert root tree via))))

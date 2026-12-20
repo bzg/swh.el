@@ -17,6 +17,7 @@ with a [[https://www.swhid.org][SWHID]], see where the files are already archive
 - =swh-swhid-open= :: open it in the SWH archive
 - =swh-cite= :: show a BibTeX entry citing the code
 - =swh-scan= :: show the repository's tracked files as a tree
+  (without a public origin, the archive is not asked: SWHIDs only)
 - =swh-provenance= :: tell where the archive found the file's content,
   or the file or directory at point in Dired
 - =swh-mode= :: show in mode line if the file/directory is archived

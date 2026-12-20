@@ -789,6 +789,30 @@ SWHIDs in KNOWN are archived, save requests are accepted."
       (swh-test--git dir "add" "sub/b.txt")
       (should-not (swh--head-tree sub dir)))))
 
+(ert-deftest swh-test-tree-private ()
+  ;; without a public origin: the tree and its SWHIDs, nothing asked
+  (swh-test--with-repo
+    (let ((root (concat "swh:1:dir:" (swh-test--git dir "rev-parse" "HEAD^{tree}"))))
+      (dolist (remote '("/srv/git/repo" nil))
+        (if remote
+            (swh-test--git dir "remote" "set-url" "origin" remote)
+          (swh-test--git dir "remote" "remove" "origin"))
+        (swh-test--with-archive nil (list root)
+          (let ((nodes (swh-test--tree dir)))
+            (should (equal (list "." root t) (take 3 (car nodes))))
+            (should (= 4 (length nodes)))
+            (should-not (seq-some (lambda (n) (nth 3 n)) nodes))
+            (should (= 0 swh-test--posts)))
+          ;; nor through swhd
+          (let ((swh--daemon-checked (swh-test--daemon)))
+            (cl-letf (((symbol-function 'swh--daemon) (lambda (&rest _) (error "Asked"))))
+              (should (= 4 (length (swh-test--tree dir)))))
+            (swh-test--with-reports
+              (let ((default-directory dir)) (swh-scan))
+              (with-current-buffer "*swh scan*"
+                (should (string-match-p ", not checked: no public origin)$"
+                                        (buffer-string)))))))))))
+
 (ert-deftest swh-test-direct-tree-submodule ()
   (swh-test--with-repo
     (swh-test--git dir "update-index" "--add" "--cacheinfo"
