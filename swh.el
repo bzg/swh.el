@@ -294,7 +294,7 @@ See `swh--retrieve-async'."
 
 ;;; The daemon backend
 
-(defconst swh-daemon-min-version "0.8.0"
+(defconst swh-daemon-min-version "0.9.0"
   "The oldest swhd that swh.el works with.")
 
 ;; Three calls of 60 s to the archive; a request Emacs waits for gets
