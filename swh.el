@@ -1635,7 +1635,9 @@ of a public repository, the ORIGIN, and archive it instead."
   (interactive (list (swh--origin-arg "save")))
   (message "Sending the save request for %s…" (or origin "this repository"))
   (if origin
-      (swh--save-origin-async origin #'swh--report-save)
+      ;; in the form the archive knows it, if any: with ".git" or not
+      (swh--save-origin-async (alist-get 'origin (swh--origin-status origin))
+                              #'swh--report-save)
     (swh--save-async (swh--repo-root) #'swh--report-save)))
 
 (defun swh--report-save (request)

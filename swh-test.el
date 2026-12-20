@@ -557,6 +557,11 @@ SWHIDs in KNOWN are archived, save requests are accepted."
         ;; its own, as C-u M-x swh-save offers it
         (swh-save "https://example.org/me/repo")
         (should-not (gethash remote swh--origin-memo))))
+    ;; an origin given by hand is saved in the form the archive knows
+    (swh-test--with-archive "https://example.org/me/repo.git" nil
+      (should (string-match-p "for https://example\\.org/me/repo\\.git"
+                              (swh-test--last-message
+                                (swh-save "https://example.org/me/repo")))))
     (swh-test--git dir "remote" "set-url" "origin" "/srv/git/repo")
     (swh-test--with-archive nil nil
       (should (string-match-p "not a public URL"
