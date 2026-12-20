@@ -201,6 +201,20 @@ Its origin is git@example.org:me/repo.git."
     (should-error (swh--daemon "GET" "/origin" :path "/tmp/repo") :type 'user-error)
     (should (null swh--daemon-checked))))
 
+(ert-deftest swh-test-daemon-swhid-unchecked ()
+  ;; the archive fails behind swhd: the SWHID from Git alone, as the
+  ;; direct backend gives it
+  (swh-test--with-file
+    (swh-test--with-daemon 502 "{\"error\":\"SWH API error 503\",\"upstream-status\":503}"
+      (let ((info (swh--qualified-swhid file nil)))
+        (should (equal (concat "swh:1:cnt:" (swh-test--git dir "hash-object" "a.txt"))
+                       (alist-get 'swhid info)))
+        (should (string-match-p "archive answered HTTP 503" (alist-get 'unchecked info)))))
+    ;; swhd itself is gone: an error
+    (swh-test--with-daemon nil nil
+      (should (string-match-p "Cannot reach swhd"
+                              (swh-test--user-error (swh--qualified-swhid file nil)))))))
+
 (ert-deftest swh-test-pending-request-does-not-hold-emacs ()
   ;; the real url.el, on a local server that never answers: Emacs
   ;; must not ask about the request on exit

@@ -965,15 +965,21 @@ FAILED is as in `swh--showing-errors'."
 An alist: swhid, core, archived, origin, origin-archived and, with
 ARCHIVED-VERSION, version; see `swh--direct-swhid', `swh--unchecked-swhid'."
   (let* ((root (swh--repo-root-of file))
-         (origin (and root (swh--origin-of root))))
-    (if (and (swh--daemon-available-p)
-             (or (null root) (and origin (swh--public-origin-p origin))))
-        (swh--daemon "GET" "/swhid" :path file
-                     :params (append (and archived-version '(("archived")))
-                                     (and lines `(("lines" ,lines)))))
-      (condition-case err
-          (swh--direct-swhid file lines archived-version)
-        (user-error (swh--unchecked-swhid file lines (error-message-string err)))))))
+         (origin (and root (swh--origin-of root)))
+         (daemon (and (swh--daemon-available-p)
+                      (or (null root) (and origin (swh--public-origin-p origin))))))
+    ;; whatever the backend, an archive that fails leaves the SWHID
+    ;; that Git alone tells; a daemon that is gone is an error
+    (condition-case err
+        (if daemon
+            (swh--daemon "GET" "/swhid" :path file
+                         :params (append (and archived-version '(("archived")))
+                                         (and lines `(("lines" ,lines)))))
+          (swh--direct-swhid file lines archived-version))
+      (user-error
+       (if (and daemon (not (swh--daemon-available-p)))
+           (signal (car err) (cdr err))
+         (swh--unchecked-swhid file lines (error-message-string err)))))))
 
 (defun swh--file-status-async (file callback failed &optional core)
   "CALLBACK gets ((swhid . S) (archived . B)) for FILE.
@@ -1800,7 +1806,7 @@ LABEL says what TEXT is, for the messages."
           (cons swhid (cond ((and .archived (eq what 'archived))
                              (if bare "SWHID w/o context of SWH-archived version"
                                "SWHID of SWH-archived version"))
-                            (bare "SWHID w/o context")
+                            ((or bare .unchecked) "SWHID w/o context")
                             (t "qualified SWHID"))))))))
 
 ;;;###autoload
