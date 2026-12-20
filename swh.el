@@ -80,6 +80,7 @@ The daemon tells its own: point them at the same instance."
   :type 'string
   :package-version '(swh . "0.1"))
 
+;;;###autoload
 (defcustom swh-org-store-link nil
   "Whether `org-store-link' stores a swh: link in buffers under Git.
 With `ask', ask each time.  Org prefers such links to file: links;
